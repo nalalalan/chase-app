@@ -33,7 +33,7 @@ Recommended Railway variables:
 - `A3_ACCESS_CODE=<private app code>`
 - `OPENAI_API_KEY=<rotated key>`
 - `OPENAI_MODEL=gpt-5-mini`
-- `A3_MONITOR_INTERVAL_MS=86400000` for daily bank syncs
+- `A3_MONITOR_INTERVAL_MS=90000000` for a roughly 25-hour bank-sync check; the runtime also enforces at least a one-minute buffer beyond the Plaid sync gate so equal 24-hour timers cannot skip every other run
 - `A3_PLAID_SYNC_MIN_INTERVAL_MS=86400000` so startup, interval, and manual sync paths reuse the stored bank snapshot until one day has passed
 - `PLAID_CLIENT_ID=<Plaid client id>`
 - `PLAID_SECRET=<Plaid secret>`
@@ -49,3 +49,7 @@ Add `https://a3.aolabs.io/oauth.html` to the allowed redirect URIs in the Plaid 
 ## Plaid cost guard
 
 Routine A3 refreshes must stay on `/transactions/sync` plus `/accounts/get`, and the Plaid sync gate must stay at one scan per day unless Alan explicitly changes the cadence. Do not use `/accounts/balance/get` for the normal car-goal motivation/readiness surface; Plaid bills successful Balance calls per request, and A3 only needs current-enough bank snapshots for the daily morning-email/MINI motivation loop.
+
+A3 marks cached bank data stale when the current connection has a sync error, has never completed a sync, or has missed its monitor window plus grace. Cached balances and transactions stay visible with their last-good time. Starting Link without an explicit existing connection is rejected while any Plaid Item already exists, preventing an accidental second subscription.
+
+For the verified duplicate-Item cleanup, use the dry-run-first instructions in `docs/plaid-dedupe-runbook.md`. The script requires exact Item creation timestamps and a separate apply confirmation, writes a protected volume backup, and never prints tokens, account identifiers, names, or balances.

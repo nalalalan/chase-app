@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "check": "node --check server.js && node --check public/app.js && node --check public/oauth.js"
+    "check": "node --check server.js && node --check lib/plaid-state.js && node --check scripts/plaid-remove-duplicate.js && node --check public/app.js && node --check public/oauth.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=20"

@@ -2,6 +2,12 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const {
+  currentPlaidError,
+  effectiveMonitorInterval,
+  plaidFreshness,
+  resolvePlaidLinkConnection
+} = require("./lib/plaid-state");
 
 const fsp = fs.promises;
 const port = Number(process.env.PORT || 3000);
@@ -11,8 +17,9 @@ const statePath = path.join(dataDir, "state.json");
 const queueSnapshotPath = path.join(dataDir, "queue-snapshot.json");
 const openAiApiKey = process.env.OPENAI_API_KEY || "";
 const openAiModel = process.env.OPENAI_MODEL || "gpt-5-mini";
-const monitorIntervalMs = Number(process.env.A3_MONITOR_INTERVAL_MS || 24 * 60 * 60 * 1000);
 const plaidSyncMinIntervalMs = Number(process.env.A3_PLAID_SYNC_MIN_INTERVAL_MS || 24 * 60 * 60 * 1000);
+const requestedMonitorIntervalMs = Number(process.env.A3_MONITOR_INTERVAL_MS || 24 * 60 * 60 * 1000);
+const monitorIntervalMs = effectiveMonitorInterval(requestedMonitorIntervalMs, plaidSyncMinIntervalMs);
 const accessCode = process.env.A3_ACCESS_CODE || "";
 const plaidClientId = process.env.PLAID_CLIENT_ID || "";
 const plaidSecret = process.env.PLAID_SECRET || "";
@@ -338,8 +345,13 @@ function plaidStatus(store) {
   const latestSync = sortedPlaidSyncs(store, { successful: true })[0];
   const latestCheck = allSyncs[0];
   const latestSkipped = allSyncs.find((item) => item.skipped);
-  const latestError = allSyncs.find((item) => item.error);
   const accounts = dedupeBankAccounts(store.bankAccounts || []);
+  const freshness = plaidFreshness({
+    connections,
+    lastGoodSyncAt: latestSync?.createdAt || "",
+    lastCheckAt: latestCheck?.createdAt || "",
+    monitorIntervalMs
+  });
   return {
     configured: plaidConfigured(),
     env: plaidEnv,
@@ -357,7 +369,8 @@ function plaidStatus(store) {
     nextSyncAt: latestSync?.createdAt ? isoAfter(latestSync.createdAt, plaidSyncMinIntervalMs) : "",
     lastCheckAt: latestCheck?.createdAt || "",
     lastSkippedAt: latestSkipped?.createdAt || "",
-    lastError: latestError?.error || connections.find((item) => item.lastError)?.lastError || ""
+    lastError: currentPlaidError(connections),
+    freshness
   };
 }
 
@@ -377,9 +390,11 @@ function autoUpdateStatus(store) {
   const syncs = sortedPlaidSyncs(store);
   const successfulSyncs = sortedPlaidSyncs(store, { successful: true });
   const latestSkipped = syncs.find((item) => item.skipped);
-  const latestError = syncs.find((item) => item.error);
-  const latestConnection = [...(store.bankConnections || [])]
+  const connections = (store.bankConnections || []).map(publicConnection);
+  const latestConnection = [...connections]
     .sort((a, b) => String(b.lastSyncAt || b.updatedAt || "").localeCompare(String(a.lastSyncAt || a.updatedAt || "")))[0];
+  const lastSyncAt = successfulSyncs[0]?.createdAt || latestConnection?.lastSyncAt || "";
+  const lastCheckAt = syncs[0]?.createdAt || "";
   return {
     enabled,
     intervalMs: enabled ? monitorIntervalMs : 0,
@@ -388,11 +403,12 @@ function autoUpdateStatus(store) {
     balanceEndpointEnabled: plaidRealtimeBalance,
     minSyncIntervalMs: plaidSyncMinIntervalMs,
     minSyncIntervalLabel: intervalText(plaidSyncMinIntervalMs),
-    lastSyncAt: successfulSyncs[0]?.createdAt || latestConnection?.lastSyncAt || "",
+    lastSyncAt,
     nextSyncAt: successfulSyncs[0]?.createdAt ? isoAfter(successfulSyncs[0].createdAt, plaidSyncMinIntervalMs) : "",
-    lastCheckAt: syncs[0]?.createdAt || "",
+    lastCheckAt,
     lastSkippedAt: latestSkipped?.createdAt || "",
-    lastError: latestError?.error || latestConnection?.lastError || ""
+    lastError: currentPlaidError(connections),
+    freshness: plaidFreshness({ connections, lastGoodSyncAt: lastSyncAt, lastCheckAt, monitorIntervalMs })
   };
 }
 
@@ -2815,13 +2831,23 @@ async function handleApi(req, res, requestUrl) {
       return true;
     }
     const payload = await readJsonBody(req, 32 * 1024).catch(() => ({}));
+    const store = await readStore();
+    const linkResolution = resolvePlaidLinkConnection(store.bankConnections || [], payload.connectionId);
+    if (!linkResolution.ok) {
+      sendJson(res, linkResolution.status, {
+        ok: false,
+        error: linkResolution.error,
+        code: linkResolution.code
+      });
+      return true;
+    }
     const request = {
       client_name: "a3.aolabs.io",
       country_codes: plaidCountryCodes,
       language: "en",
       user: { client_user_id: plaidClientUserId }
     };
-    const connection = (store => (store.bankConnections || []).find((item) => item.id === payload.connectionId))(await readStore());
+    const connection = linkResolution.connection;
     if (connection) {
       request.access_token = revealToken(connection.accessToken);
     } else {

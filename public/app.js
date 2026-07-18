@@ -59,6 +59,7 @@ const els = {
   sourceList: document.getElementById("sourceList"),
   a3Build: document.getElementById("a3Build"),
   watchList: document.getElementById("watchList"),
+  bankFreshness: document.getElementById("bankFreshness"),
   bankList: document.getElementById("bankList"),
   eventList: document.getElementById("eventList"),
   transactionList: document.getElementById("transactionList")
@@ -402,6 +403,7 @@ function connectButtons() {
 function renderBankControls(data) {
   const plaid = data?.plaid || {};
   const connected = Boolean(plaid.connected);
+  const stale = Boolean(plaid.freshness?.isStale);
   for (const button of connectButtons()) {
     button.disabled = !plaid.configured || Boolean(plaid.productionReviewPending);
     button.hidden = connected;
@@ -409,7 +411,23 @@ function renderBankControls(data) {
   if (els.syncBank) {
     els.syncBank.hidden = !connected;
     els.syncBank.disabled = !connected;
+    els.syncBank.textContent = stale ? "retry sync" : "sync";
   }
+}
+
+function renderBankFreshness(data) {
+  if (!els.bankFreshness) return;
+  const plaid = data?.plaid || {};
+  const freshness = plaid.freshness || {};
+  const lastGood = freshness.lastGoodSyncAt || plaid.lastSyncAt || "";
+  let label = "Bank not connected.";
+  if (plaid.connected && freshness.isStale) {
+    label = lastGood ? `Stale / last good sync ${dateTimeLabel(lastGood)}.` : "Stale / no completed sync.";
+  } else if (plaid.connected) {
+    label = lastGood ? `Last sync ${dateTimeLabel(lastGood)}.` : "Sync pending.";
+  }
+  setText(els.bankFreshness, label);
+  els.bankFreshness.dataset.state = freshness.isStale ? "stale" : plaid.connected ? "current" : "disconnected";
 }
 
 function settingsPayload() {
@@ -1248,6 +1266,7 @@ function render(data) {
   const sampleOnly = isSampleOnly(data);
   const plaidReviewPending = Boolean(data.plaid?.productionReviewPending);
   renderBankControls(data);
+  renderBankFreshness(data);
   renderBuild(data);
   renderTelemetry(data, sampleOnly);
   renderDetails(data);
@@ -1256,7 +1275,9 @@ function render(data) {
   if (sampleOnly) {
     setBusy(plaidReviewPending ? "bank review" : data.plaid?.configured ? "bank ready" : "import ready");
   } else {
-    setBusy(data.plaid?.connected ? "bank on" : "csv telemetry");
+    setBusy(data.plaid?.connected
+      ? data.plaid?.freshness?.isStale ? "bank stale" : "bank current"
+      : "csv telemetry");
   }
 }
 
@@ -1317,7 +1338,7 @@ if (els.syncBank) {
       });
       await loadState();
     } catch (error) {
-      setBusy("sync path");
+      setBusy("bank stale");
       document.body.insertAdjacentHTML("beforeend", `<pre class="boot-error">${escapeHtml(cleanVisibleText(error.message || "Sync path pending."))}</pre>`);
     }
   });

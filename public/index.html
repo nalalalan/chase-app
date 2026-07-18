@@ -25,7 +25,7 @@
   <link rel="icon" href="https://aolabs.io/icons/a3.svg?v=20260523-tab-icons" type="image/svg+xml">
     <link rel="apple-touch-icon" href="https://aolabs.io/icons/a3.svg?v=20260523-tab-icons">
     <link rel="manifest" href="/site.webmanifest?v=20260516-a3-three-rings">
-    <link rel="stylesheet" href="/styles.css?v=20260630-one-message-tier">
+    <link rel="stylesheet" href="/styles.css?v=20260718-plaid-freshness">
   </head>
   <body class="locked-view">
     <header class="suite-topbar" aria-label="a3 navigation">
@@ -39,7 +39,7 @@
         </a>
       </div>
       <div class="suite-topbar-actions" aria-label="a3 actions">
-        <span id="storageState" class="storage-state">loading</span>
+        <span id="storageState" class="storage-state" aria-live="polite">loading</span>
         <button id="connectBank" type="button" disabled>connect</button>
         <button id="syncBank" type="button" disabled hidden>sync</button>
       </div>
@@ -386,6 +386,7 @@
           </section>
           <section>
             <h3>Bank</h3>
+            <span id="bankFreshness" class="bank-freshness" aria-live="polite"></span>
             <div id="bankList" class="rows"></div>
           </section>
           <section>
@@ -401,6 +402,6 @@
     </main>
 
     <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
-    <script src="/app.js?v=20260609-delta-chart-minimal" defer></script>
+    <script src="/app.js?v=20260718-plaid-freshness" defer></script>
   </body>
 </html>
